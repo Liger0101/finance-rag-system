@@ -30,27 +30,29 @@ def text_embedding(chunks: list):
             f"Embedding API 请求失败：{response.status_code} - {response.text}"
         ) from e
 
-def embed_chunks(chunks):
-    texts = []
-    for page in chunks:
-        texts.append(page['text'])
+def embed_chunks(chunks, batch_size=32):# 修改成分批次请求ollama
+    if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer")
 
-    data = text_embedding(texts)
+    result = []
 
-    if len(chunks) != len(data):
-        raise ValueError("Embedding 数量与 Chunk 数量不一致")
+    for start in range(0, len(chunks), batch_size):
+        batch = chunks[start:start + batch_size]
 
-    new_chunks = []
+        texts = [chunk['text'] for chunk in batch]
+        vectors = text_embedding(texts)
 
-    for chunk, embed in zip(chunks, data):
-        new_chunk = {
-            'page': chunk['page'],
-            'text': chunk['text'],
-            'embedding': embed
-        }
-        new_chunks.append(new_chunk)
-    
-    return new_chunks
+        if len(vectors) != len(batch):
+            raise ValueError("Embedding 数量与 Chunk 数量不一致")
+
+        for chunk, vector in zip(batch, vectors):
+            result.append({
+                'page': chunk['page'],
+                'text': chunk['text'],
+                'embedding': vector
+            })
+
+    return result
 
 if __name__ == "__main__":
     pass

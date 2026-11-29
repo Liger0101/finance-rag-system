@@ -1,4 +1,4 @@
-from src.chunking import chunk_text_by_sentences,text_chunking,chunk_pdf_pages
+from src.chunking import chunk_text_by_sentences,text_chunking,chunk_pdf_pages,clean_pdf_text
 import pytest   # pytest的使用需要将函数名设置为test_*的格式
 
 # 1.固定长度切分测试
@@ -101,3 +101,41 @@ def test_chunk_pdf_pages_empty_page():
     assert all(chunk['text'].strip() != '' for chunk in chunks)
     assert all(chunk['page'] != 2 for chunk in chunks)
     assert {chunk['page'] for chunk in chunks} == {1, 3}
+
+def test_chunk_text_with_pdf_newlines():
+    text = """海尔智家总部位于山东省青岛市崂山
+    区海尔科创生态园。
+
+    公司主要从事家电的研发、生产及销售。"""
+
+    result = chunk_text_by_sentences(
+        text,
+        chunk_size=100,
+        overlap=10
+    )
+
+    assert len(result) > 0
+    assert any("崂山区海尔科创生态园" in chunk for chunk in result)
+    assert any("公司主要从事家电" in chunk for chunk in result)
+
+# clean_pdf_text测试
+def test_clean_single_newline():
+    text = "海尔智家总部位于青岛\n崂山区海尔科创生态园。"
+
+    result = clean_pdf_text(text)
+
+    assert result == "海尔智家总部位于青岛崂山区海尔科创生态园。"
+
+def test_clean_multiple_newlines():
+    text = "第一段内容。\n\n\n\n第二段内容。"
+
+    result = clean_pdf_text(text)
+
+    assert result == "第一段内容。\n\n第二段内容。"
+
+def test_clean_indentation():
+    text = "第一段内容。    \n    第二段内容。   "
+
+    result = clean_pdf_text(text)
+
+    assert result == "第一段内容。第二段内容。"

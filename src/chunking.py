@@ -1,6 +1,19 @@
 import textwrap
 import re
 
+# pdf清洗
+def clean_pdf_text(text):
+    text = textwrap.dedent(text).strip()
+
+    text = re.sub(r'(?m)^[ \t]+', '', text)
+    text = re.sub(r'(?m)[ \t]+$', '', text)
+
+    text = re.sub(r'\n{2,}', '<PARAGRAPH>', text)
+    text = re.sub(r'\n', '', text)
+    text = text.replace('<PARAGRAPH>', '\n\n')
+
+    return text
+
 # 基于固定长度进行文本切分
 def text_chunking(text, chunk_size = 150, overlap = 30):
     if not isinstance(chunk_size, int) or isinstance(chunk_size, bool):
@@ -56,6 +69,8 @@ def chunk_text_by_sentences(text, chunk_size=30, overlap=5):
 
     if not text.strip():
         return []
+
+    text = clean_pdf_text(text)
     
     sentences = re.split(r'(?<=[。！？])', text)  # 按中文句号、问号、感叹号分割
     sentences = [s.strip() for s in sentences if s.strip()]  # 去除空白句子
@@ -121,6 +136,17 @@ def chunk_pdf_pages(pages, chunk_size = 150, overlap = 30):
 
     return result
 
-
 if __name__ == "__main__":
-    pass
+    # 测试1：单个换行
+    text1 = "海尔智家总部位于青岛\n崂山区海尔科创生态园。"
+
+    # 测试2：多个换行
+    text2 = "第一段内容。\n\n\n\n第二段内容。"
+
+    # 测试3：缩进和行尾空格
+    text3 = "第一段内容。    \n    第二段内容。"
+
+
+    print(clean_pdf_text(text1))
+    print(clean_pdf_text(text2))
+    print(clean_pdf_text(text3))
