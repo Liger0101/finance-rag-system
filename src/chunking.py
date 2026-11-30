@@ -1,6 +1,37 @@
 import textwrap
 import re
 
+# 只清理一行，不识别表格
+def split_pdf_lines(text):
+    lines = text.splitlines()
+
+    result = []
+
+    for line in lines:
+        result.append(line.strip())
+
+    return result
+
+def merge_label_value_lines(lines):
+    result = []
+    i = 0
+
+    while i < len(lines):
+        j = i + 1
+
+        while j < len(lines) and lines[j].strip() == '':
+            j += 1
+
+        if j < len(lines) and re.fullmatch(r'[\d,.+\-%]+', lines[j]):
+            tmp = f'{lines[i]}：{lines[j]}'
+            result.append(tmp)
+            i = j + 1
+        else:
+            result.append(lines[i])
+            i += 1
+
+    return result
+
 # pdf清洗
 def clean_pdf_text(text):
     text = textwrap.dedent(text).strip()
@@ -13,6 +44,70 @@ def clean_pdf_text(text):
     text = text.replace('<PARAGRAPH>', '\n\n')
 
     return text
+
+# 表格判断
+def detect_table_regions(lines):
+    regions = []
+    i = 0
+
+    while i < len(lines):
+        start = i
+        pair_count = 0
+
+        while i < len(lines):
+            if not lines[i].strip():
+                break
+
+            j = i + 1
+
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+
+            if j < len(lines) and re.fullmatch(r'[\d,.+\-%]+', lines[j]):
+                pair_count += 1
+                i = j + 1
+            else:
+                break
+
+        if pair_count >= 2:
+            if start > 0 and lines[start - 1].strip():
+                start -= 1
+
+            regions.append({
+                "start": start,
+                "end": i
+            })
+        else:
+            i = start + 1
+
+    return regions
+
+def clean_text_with_tables(text):
+    lines = split_pdf_lines(text)
+    regions = detect_table_regions(lines)
+
+    result = []
+    current = 0
+
+    for region in regions:
+        # 清洗表格之前的普通文本
+        normal_text = '\n'.join(lines[current:region["start"]])
+        if normal_text.strip():
+            result.append(clean_pdf_text(normal_text))
+
+        # 处理表格区域
+        table_lines = lines[region["start"]:region["end"]]
+        table_lines = merge_label_value_lines(table_lines)
+        result.append('\n'.join(table_lines))
+
+        current = region["end"]
+
+    # 处理最后一段普通文本
+    normal_text = '\n'.join(lines[current:])
+    if normal_text.strip():
+        result.append(clean_pdf_text(normal_text))
+
+    return '\n\n'.join(result)
 
 # 基于固定长度进行文本切分
 def text_chunking(text, chunk_size = 150, overlap = 30):
@@ -70,7 +165,7 @@ def chunk_text_by_sentences(text, chunk_size=30, overlap=5):
     if not text.strip():
         return []
 
-    text = clean_pdf_text(text)
+    text = clean_text_with_tables(text)
     
     sentences = re.split(r'(?<=[。！？])', text)  # 按中文句号、问号、感叹号分割
     sentences = [s.strip() for s in sentences if s.strip()]  # 去除空白句子
@@ -137,16 +232,12 @@ def chunk_pdf_pages(pages, chunk_size = 150, overlap = 30):
     return result
 
 if __name__ == "__main__":
-    # 测试1：单个换行
-    text1 = "海尔智家总部位于青岛\n崂山区海尔科创生态园。"
+    text = """公司持续推进研发创新
+    研发投入情况表
+    本期费用化研发投入
+    10,733,830,471.53
+    本期资本化研发投入
+    554,613,800.38
+    公司持续优化业务结构。"""
 
-    # 测试2：多个换行
-    text2 = "第一段内容。\n\n\n\n第二段内容。"
-
-    # 测试3：缩进和行尾空格
-    text3 = "第一段内容。    \n    第二段内容。"
-
-
-    print(clean_pdf_text(text1))
-    print(clean_pdf_text(text2))
-    print(clean_pdf_text(text3))
+    print(clean_text_with_tables(text))

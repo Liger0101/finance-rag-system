@@ -1,4 +1,4 @@
-from src.chunking import chunk_text_by_sentences,text_chunking,chunk_pdf_pages,clean_pdf_text
+from src.chunking import chunk_text_by_sentences,text_chunking,chunk_pdf_pages,clean_pdf_text,split_pdf_lines,merge_label_value_lines,detect_table_regions,clean_text_with_tables
 import pytest   # pytest的使用需要将函数名设置为test_*的格式
 
 # 1.固定长度切分测试
@@ -139,3 +139,121 @@ def test_clean_indentation():
     result = clean_pdf_text(text)
 
     assert result == "第一段内容。第二段内容。"
+
+# 单句清理测试
+def test_split_pdf_lines():
+    text = "研发投入情况表\n本期费用化研发投入\n10,733,830,471.53\n\n研发人员数量\n22,925"
+
+    result = split_pdf_lines(text)
+
+    assert result == [
+        "研发投入情况表",
+        "本期费用化研发投入",
+        "10,733,830,471.53",
+        "",
+        "研发人员数量",
+        "22,925"
+    ]
+
+def test_merge_label_value_lines():
+    lines = [
+        "研发投入情况表",
+        "本期费用化研发投入",
+        "10,733,830,471.53",
+        "研发投入总额占营业收入比例（%）",
+        "3.95",
+        "",
+        "研发人员的数量",
+        "22,925"
+    ]
+
+    result = merge_label_value_lines(lines)
+
+    assert result == [
+        "研发投入情况表",
+        "本期费用化研发投入：10,733,830,471.53",
+        "研发投入总额占营业收入比例（%）：3.95",
+        "",
+        "研发人员的数量：22,925"
+    ]
+
+# 验证表格合并后数值不会被拆散
+def test_merge_label_value_lines_preserves_amount():
+    lines = [
+        "本期费用化研发投入",
+        "10,733,830,471.53",
+        "研发投入合计",
+        "11,288,444,271.91"
+    ]
+
+    result = merge_label_value_lines(lines)
+
+    assert "本期费用化研发投入：10,733,830,471.53" in result
+    assert "研发投入合计：11,288,444,271.91" in result
+
+# 表格判断测试
+def test_detect_table_regions():
+    lines = [
+        "研发投入情况表",
+        "本期费用化研发投入",
+        "10,733,830,471.53",
+        "本期资本化研发投入",
+        "554,613,800.38",
+        "研发投入合计",
+        "11,288,444,271.91",
+        "公司持续推进技术创新"
+    ]
+
+    result = detect_table_regions(lines)
+
+    assert result == [
+        {
+            "start": 0,
+            "end": 7
+        }
+    ]
+
+def test_detect_table_regions_with_pdf():
+    from src.document_load import load_pdf
+
+    pages = load_pdf("data/raw/haier_2024_annual_report.pdf")
+
+    lines = split_pdf_lines(pages[43]["text"])
+    regions = detect_table_regions(lines)
+
+    print("识别到的表格区域：", regions)
+
+    for region in regions:
+        print("\n表格内容：")
+        for line in lines[region["start"]:region["end"]]:
+            print(line)
+
+    assert len(regions) > 0
+
+# 文本和表格混合测试
+def test_clean_text_with_tables():
+    text = """公司持续推进研发创新
+    研发投入情况表
+    本期费用化研发投入
+    10,733,830,471.53
+    本期资本化研发投入
+    554,613,800.38
+    公司持续优化业务结构。"""
+
+    result = clean_text_with_tables(text)
+
+    assert "公司持续推进研发创新" in result
+    assert "研发投入情况表" in result
+    assert "本期费用化研发投入：10,733,830,471.53" in result
+    assert "本期资本化研发投入：554,613,800.38" in result
+    assert "公司持续优化业务结构" in result
+
+# 只有一组字段与数值不视为表格
+def test_single_pair_not_detected_as_table():
+    lines = [
+        "研发投入",
+        "10,733,830,471.53",
+        "公司持续推进创新"
+    ]
+
+    assert detect_table_regions(lines) == []
